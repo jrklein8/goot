@@ -303,7 +303,7 @@
       if (!rows.length) { $("#list").innerHTML = `<div class="card pad-0"><div class="empty">No jobs match.</div></div>`; return; }
       const thisMonth = ymd(new Date()).slice(0, 7) + "-01";
       const groups = {};
-      rows.forEach((j) => { (groups[j.sched_month || (["complete", "lost"].includes(j.status) ? "done" : "none")] ||= []).push(j); });
+      rows.forEach((j) => { if (j.sched_months && j.sched_months.length) j.sched_months.forEach((k) => (groups[k] ||= []).push(j)); else (groups[["complete", "lost"].includes(j.status) ? "done" : "none"] ||= []).push(j); });
       const keys = Object.keys(groups).filter((k) => k !== "none" && k !== "done");
       const upcoming = keys.filter((k) => k >= thisMonth).sort();
       const past = keys.filter((k) => k < thisMonth).sort().reverse();
