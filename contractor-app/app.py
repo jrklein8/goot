@@ -458,12 +458,36 @@ def next_job_no(uid):
     return f"J{yr}-{n:03d}"
 
 
+def schedule_summary(uid):
+    """Per job: the month it belongs to (first upcoming site date, else the last past one), date span, site days."""
+    today = date.today().isoformat()
+    out = {}
+    for r in db().execute("SELECT job_id, substr(start,1,10) AS d FROM events WHERE user_id=? AND job_id IS NOT NULL ORDER BY start", (uid,)):
+        e = out.setdefault(r["job_id"], {"days": set(), "first_future": None, "last": None})
+        e["days"].add(r["d"])
+        e["last"] = r["d"]
+        if r["d"] >= today and not e["first_future"]:
+            e["first_future"] = r["d"]
+    res = {}
+    for jid, e in out.items():
+        anchor = e["first_future"] or e["last"]
+        res[jid] = {"sched_month": anchor[:7] + "-01", "sched_first": min(e["days"]), "sched_last": max(e["days"]),
+                    "sched_next": e["first_future"], "site_days": len(e["days"])}
+    return res
+
+
 @app.get("/api/jobs")
 @login_required
 def list_jobs():
     u = current_user()
     rows = db().execute("SELECT * FROM jobs WHERE user_id=? ORDER BY updated_at DESC", (u["id"],)).fetchall()
-    return jsonify(jobs=[job_row_json(j, u) for j in rows])
+    sched = schedule_summary(u["id"])
+    jobs = []
+    for j in rows:
+        out = job_row_json(j, u)
+        out.update(sched.get(j["id"], {"sched_month": None, "sched_first": None, "sched_last": None, "sched_next": None, "site_days": 0}))
+        jobs.append(out)
+    return jsonify(jobs=jobs)
 
 
 @app.post("/api/jobs")

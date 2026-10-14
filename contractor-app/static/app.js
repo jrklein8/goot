@@ -263,12 +263,13 @@
   function jobsTable(jobs, { withStatus = false } = {}) {
     if (!jobs.length) return `<div class="empty">No jobs yet. Create one to start estimating.</div>`;
     return `<div class="table-wrap"><table>
-      <thead><tr><th>Job</th><th>Client</th><th>Type</th><th>Status</th><th class="num">Estimate</th><th>Updated</th></tr></thead>
+      <thead><tr><th>Job</th><th>Client</th><th>Type</th><th>Status</th><th>On site</th><th class="num">Estimate</th><th>Updated</th></tr></thead>
       <tbody>${jobs.map((j) => `<tr class="clickable" data-id="${j.id}">
         <td><div style="font-weight:600">${esc(j.title)}</div><div class="dim mono" style="font-size:11.5px">${esc(j.job_no)}</div></td>
         <td>${esc(j.client_name || "—")}<div class="dim" style="font-size:12px">${esc(j.address || "")}</div></td>
         <td class="muted">${esc(j.job_type || "—")}</td>
         <td>${withStatus ? statusSelect(j) : `<span class="badge ${j.status}">${STATUS_LABEL[j.status]}</span>`}</td>
+        <td class="dim">${j.sched_first ? `${fmtDate(j.sched_first)}${j.sched_last !== j.sched_first ? ` – ${fmtDate(j.sched_last)}` : ""}<div style="font-size:11px">${j.site_days} day${j.site_days === 1 ? "" : "s"}</div>` : "—"}</td>
         <td class="num">${money(j.summary.total)}</td>
         <td class="dim">${relDate(j.updated_at)}</td></tr>`).join("")}</tbody></table></div>`;
   }
@@ -289,7 +290,7 @@
     try { hideDone = localStorage.getItem("hideDone") !== "0"; } catch (_) { /* ignore */ }
     main().innerHTML = head("Jobs", "", `<button class="btn primary" id="newjob">${ICON.plus} New job</button>`) + `
       <div class="row between wrap mb"><div class="chips" id="chips"></div><div class="row"><label class="check" style="padding:0;white-space:nowrap"><input type="checkbox" id="hidedone"> Hide completed</label><input type="text" id="q" placeholder="Search client, address, job…" style="max-width:280px"></div></div>
-      <div class="card pad-0" id="list"><div class="empty">Loading…</div></div>`;
+      <div id="list"><div class="card pad-0"><div class="empty">Loading…</div></div></div>`;
     $("#newjob").onclick = () => jobModal();
     await loadJobs();
     const draw = () => {
@@ -299,7 +300,21 @@
         `<button class="chip ${filter === s ? "active" : ""}" data-f="${s}">${s === "all" ? "All" : STATUS_LABEL[s]} <span class="dim">${counts[s] || 0}</span></button>`).join("");
       $$("#chips .chip").forEach((c) => (c.onclick = () => { filter = c.dataset.f; draw(); }));
       const rows = S.jobs.filter((j) => (filter === "all" ? !(hideDone && ["complete", "lost"].includes(j.status)) : j.status === filter) && (!q || `${j.title} ${j.client_name} ${j.address} ${j.job_no} ${j.job_type}`.toLowerCase().includes(q)));
-      $("#list").innerHTML = jobsTable(rows, { withStatus: true });
+      if (!rows.length) { $("#list").innerHTML = `<div class="card pad-0"><div class="empty">No jobs match.</div></div>`; return; }
+      const thisMonth = ymd(new Date()).slice(0, 7) + "-01";
+      const groups = {};
+      rows.forEach((j) => { (groups[j.sched_month || (["complete", "lost"].includes(j.status) ? "done" : "none")] ||= []).push(j); });
+      const keys = Object.keys(groups).filter((k) => k !== "none" && k !== "done");
+      const upcoming = keys.filter((k) => k >= thisMonth).sort();
+      const past = keys.filter((k) => k < thisMonth).sort().reverse();
+      const label = (k) => { const [y, m] = k.split("-"); return new Date(+y, +m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); };
+      const section = (k, title, js) => `<div class="card pad-0 month" style="margin-top:${k === "first" ? 0 : 14}px"><div class="month-head" style="cursor:default"><h3 style="margin:0">${title}</h3><span class="dim month-sum">${js.length} job${js.length === 1 ? "" : "s"} · ${money(js.reduce((a, j) => a + j.summary.total, 0))}</span></div>${jobsTable(js.slice().sort((a, b) => (a.sched_next || a.sched_first || "") < (b.sched_next || b.sched_first || "") ? -1 : 1), { withStatus: true })}</div>`;
+      let html = "";
+      if (groups.none) html += section("first", "Not on the calendar yet", groups.none);
+      upcoming.forEach((k, i) => (html += section(html ? k : "first", `${label(k)}${k === thisMonth ? ' <span class="dim" style="letter-spacing:0;font-weight:500">· this month</span>' : ""}`, groups[k])));
+      past.forEach((k) => (html += section(k, `${label(k)} <span class="dim" style="letter-spacing:0;font-weight:500">· past</span>`, groups[k])));
+      if (groups.done) html += section(html ? "done" : "first", "Finished", groups.done);
+      $("#list").innerHTML = html;
       wireJobRows();
     };
     $("#q").oninput = (e) => { q = e.target.value.toLowerCase(); draw(); };
