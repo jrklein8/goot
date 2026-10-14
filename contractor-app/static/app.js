@@ -308,14 +308,22 @@
       const upcoming = keys.filter((k) => k >= thisMonth).sort();
       const past = keys.filter((k) => k < thisMonth).sort().reverse();
       const label = (k) => { const [y, m] = k.split("-"); return new Date(+y, +m - 1, 1).toLocaleDateString("en-US", { month: "long", year: "numeric" }); };
-      const section = (k, title, js) => `<div class="card pad-0 month" style="margin-top:${k === "first" ? 0 : 14}px"><div class="month-head" style="cursor:default"><h3 style="margin:0">${title}</h3><span class="dim month-sum">${js.length} job${js.length === 1 ? "" : "s"} · ${money(js.reduce((a, j) => a + j.summary.total, 0))}</span></div>${jobsTable(js.slice().sort((a, b) => (a.sched_next || a.sched_first || "") < (b.sched_next || b.sched_first || "") ? -1 : 1), { withStatus: true })}</div>`;
+      // sections start open for "not on the calendar" and this month; the rest start collapsed; choices are remembered
+      let openSecs;
+      try { openSecs = new Set(JSON.parse(localStorage.getItem("jobs-open") || "null") || ["none", thisMonth]); } catch (_) { openSecs = new Set(["none", thisMonth]); }
+      const saveSecs = () => { try { localStorage.setItem("jobs-open", JSON.stringify([...openSecs])); } catch (_) { /* ignore */ } };
+      let first = true;
+      const section = (key, title, js) => { const isOpen = openSecs.has(key) || filter !== "all" || !!q; const mt = first ? 0 : 14; first = false;
+        return `<div class="card pad-0 month ${isOpen ? "open" : ""}" style="margin-top:${mt}px"><div class="month-head" data-sec="${key}"><span class="chev ${isOpen ? "open" : ""}">▸</span><h3 style="margin:0">${title}</h3><span class="dim month-sum">${js.length} job${js.length === 1 ? "" : "s"} · ${money(js.reduce((a, j) => a + j.summary.total, 0))}</span></div>
+          ${isOpen ? jobsTable(js.slice().sort((a, b) => (a.sched_next || a.sched_first || "") < (b.sched_next || b.sched_first || "") ? -1 : 1), { withStatus: true }) : ""}</div>`; };
       let html = "";
-      if (groups.none) html += section("first", "Not on the calendar yet", groups.none);
-      upcoming.forEach((k, i) => (html += section(html ? k : "first", `${label(k)}${k === thisMonth ? ' <span class="dim" style="letter-spacing:0;font-weight:500">· this month</span>' : ""}`, groups[k])));
+      if (groups.none) html += section("none", "Not on the calendar yet", groups.none);
+      upcoming.forEach((k) => (html += section(k, `${label(k)}${k === thisMonth ? ' <span class="dim" style="letter-spacing:0;font-weight:500">· this month</span>' : ""}`, groups[k])));
       past.forEach((k) => (html += section(k, `${label(k)} <span class="dim" style="letter-spacing:0;font-weight:500">· past</span>`, groups[k])));
-      if (groups.done) html += section(html ? "done" : "first", "Finished", groups.done);
+      if (groups.done) html += section("done", "Finished", groups.done);
       $("#list").innerHTML = html;
       wireJobRows();
+      $$("[data-sec]").forEach((h) => (h.onclick = () => { const k = h.dataset.sec; if (openSecs.has(k)) openSecs.delete(k); else openSecs.add(k); saveSecs(); draw(); }));
     };
     $("#q").oninput = (e) => { q = e.target.value.toLowerCase(); draw(); };
     $("#hidedone").checked = hideDone;
